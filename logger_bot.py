@@ -214,6 +214,17 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     if not msg or not user:
         return
+    if context.args and context.args[0].lower() == "support":
+        user_appeal_state.pop(user.id, None)
+        support_waiting.add(user.id)
+        await msg.reply_text(
+            "<blockquote>💬 <b>Sᴜᴘᴘᴏʀᴛ</b>\n\n"
+            "Pʟᴇᴀꜱᴇ ᴛʏᴘᴇ ʏᴏᴜʀ ɪꜱꜱᴜᴇ, ᴄᴏᴍᴘʟᴀɪɴᴛ ᴏʀ ᴍᴇꜱꜱᴀɢᴇ ʙᴇʟᴏᴡ.\n"
+            "Oᴜʀ ᴛᴇᴀᴍ ᴡɪʟʟ ʀᴇᴘʟʏ ᴛᴏ ʏᴏᴜ ʜᴇʀᴇ ᴅɪʀᴇᴄᴛʟʏ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[blue_btn("Bᴀᴄᴋ", callback_data="appeal_back")]]),
+        )
+        return
     user_appeal_state.pop(user.id, None)
     support_waiting.discard(user.id)
     await msg.reply_text(
@@ -222,6 +233,38 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         reply_markup=start_keyboard(),
         disable_web_page_preview=True,
     )
+
+
+
+async def cmd_support(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.effective_message
+    user = update.effective_user
+    if not msg or not user:
+        return
+
+    bot_username = context.bot.username
+    # Group me ho to blue button bhejo jo bot ke DM me open ho
+    if update.effective_chat and update.effective_chat.type in ("group", "supergroup"):
+        kb = InlineKeyboardMarkup([
+            [blue_btn("Sᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{bot_username}?start=support")]
+        ])
+        await msg.reply_text(
+            "<blockquote>💬 <b>Sᴜᴘᴘᴏʀᴛ</b>\n\n"
+            "Cʟɪᴄᴋ ᴛʜᴇ ʙᴜᴛᴛᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴏᴘᴇɴ ʙᴏᴛ DM ᴀɴᴅ ꜱᴇɴᴅ ʏᴏᴜʀ ɪꜱꜱᴜᴇ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=kb,
+        )
+    else:
+        # Agar direct DM me /support likhe to seedha support mode on
+        user_appeal_state.pop(user.id, None)
+        support_waiting.add(user.id)
+        await msg.reply_text(
+            "<blockquote>💬 <b>Sᴜᴘᴘᴏʀᴛ</b>\n\n"
+            "Pʟᴇᴀꜱᴇ ᴛʏᴘᴇ ʏᴏᴜʀ ɪꜱꜱᴜᴇ, ᴄᴏᴍᴘʟᴀɪɴᴛ ᴏʀ ᴍᴇꜱꜱᴀɢᴇ ʙᴇʟᴏᴡ.\n"
+            "Oᴜʀ ᴛᴇᴀᴍ ᴡɪʟʟ ʀᴇᴘʟʏ ᴛᴏ ʏᴏᴜ ʜᴇʀᴇ ᴅɪʀᴇᴄᴛʟʏ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[blue_btn("Bᴀᴄᴋ", callback_data="appeal_back")]]),
+        )
 
 
 async def cmd_appeal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -782,6 +825,7 @@ async def post_init(application: Application) -> None:
     await application.bot.set_my_commands([
         BotCommand("start", "Start bot & open main menu"),
         BotCommand("appeal", "Appeal for ban / mute"),
+        BotCommand("support", "Open support chat"),
         BotCommand("id", "Get current chat ID"),
     ])
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
@@ -804,6 +848,7 @@ def main() -> None:
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("appeal", cmd_appeal))
+    app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("id", get_id))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
     app.add_handler(
