@@ -1,3 +1,6 @@
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import html
 import re
 import sqlite3
@@ -784,6 +787,18 @@ async def post_init(application: Application) -> None:
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+def start_health_server():
+    port = int(os.environ.get("PORT", 10000))
+    HTTPServer(("0.0.0.0", port), HealthHandler).serve_forever()
+
+
 def main() -> None:
     init_db()
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
@@ -805,6 +820,7 @@ def main() -> None:
     )
     app.add_handler(ChatMemberHandler(track_chat_member, ChatMemberHandler.CHAT_MEMBER))
 
+    threading.Thread(target=start_health_server, daemon=True).start()
     print("🚀 Privacy Hub Logs Bot चालू है...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
