@@ -45,6 +45,7 @@ support_msg_map = {}
 user_reply_map = {}
 
 broadcast_waiting = set()
+broadcast_pending = {}
 
 _SMALL_CAPS_MAP = str.maketrans(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -391,6 +392,53 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             reply_markup=InlineKeyboardMarkup([[blue_btn("Cᴀɴᴄᴇʟ", callback_data="admin_cancel")]]),
         )
 
+    elif data == "admin_broadcast_send":
+        if user.id != OWNER_ID:
+            return
+        formatted = broadcast_pending.pop(user.id, None)
+        if not formatted:
+            await query.edit_message_text(
+                "<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b></blockquote>",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        groups = get_known_groups()
+        if not groups:
+            await query.edit_message_text(
+                "<blockquote>⚠️ <b>Nᴏ ɢʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ ʏᴇᴛ.</b>\n"
+                "Sᴇɴᴅ ᴀ ᴍᴇꜱꜱᴀɢᴇ ɪɴ ʏᴏᴜʀ ɢʀᴏᴜᴘ ꜰɪʀꜱᴛ ꜱᴏ ᴛʜᴇ ʙᴏᴛ ꜱᴀᴠᴇꜱ ɪᴛ.</blockquote>",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        sent_ok = 0
+        sent_fail = 0
+        for gid in groups:
+            try:
+                sent_msg = await context.bot.send_message(
+                    chat_id=gid,
+                    text=formatted,
+                    parse_mode=ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
+                try:
+                    await context.bot.pin_chat_message(
+                        chat_id=gid,
+                        message_id=sent_msg.message_id,
+                        disable_notification=False,
+                    )
+                except Exception:
+                    pass
+                sent_ok += 1
+            except Exception as e:
+                print(f"[ERROR] Broadcast failed for {gid}: {e}")
+                sent_fail += 1
+        await query.edit_message_text(
+            f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
+            f"<b>Sᴇɴᴛ & Pɪɴɴᴇᴅ:</b> {sent_ok}\n"
+            f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>",
+            parse_mode=ParseMode.HTML,
+        )
+
     elif data == "admin_cancel":
         if user.id != OWNER_ID:
             return
@@ -521,6 +569,35 @@ async def handle_appeal_id_input(update: Update, context: ContextTypes.DEFAULT_T
 
     await msg.reply_text(
         text,
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
+        disable_web_page_preview=True,
+    )
+
+
+
+async def handle_broadcast_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.effective_message
+    user = update.effective_user
+    chat = update.effective_chat
+    if not msg or not user or not chat or chat.type != "private":
+        return
+    if user.id != OWNER_ID or user.id not in broadcast_waiting:
+        return
+    if not msg.text or msg.text.startswith("/"):
+        return
+
+    broadcast_waiting.discard(user.id)
+    formatted = format_broadcast_html(msg.text)
+    broadcast_pending[user.id] = formatted
+    kb = InlineKeyboardMarkup([
+        [
+            green_btn("Sᴇɴᴅ", callback_data="admin_broadcast_send"),
+            blue_btn("Cᴀɴᴄᴇʟ", callback_data="admin_cancel"),
+        ]
+    ])
+    await msg.reply_text(
+        f"<blockquote>👀 <b>Pʀᴇᴠɪᴇᴡ:</b></blockquote>\n{formatted}",
         parse_mode=ParseMode.HTML,
         reply_markup=kb,
         disable_web_page_preview=True,
@@ -1042,6 +1119,10 @@ def main() -> None:
     app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("id", get_id))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
+    app.add_handler(
+        MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_broadcast_input),
+        group=-1,
+    )
     app.add_handler(
         MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_appeal_id_input),
         group=0,
