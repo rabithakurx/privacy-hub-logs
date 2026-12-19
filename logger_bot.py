@@ -976,7 +976,7 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     )
 
     # ====== JOIN / JOIN REQUEST ACCEPTED BY ADMIN ======
-    if old_status == ChatMemberStatus.LEFT and new_status == ChatMemberStatus.MEMBER:
+    if new_status == ChatMemberStatus.MEMBER and old_status not in (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER):
         if actor and target and actor.id != target.id:
             text = (
                 f"<blockquote>✅ <b>Jᴏɪɴ ʀᴇǫᴜᴇꜱᴛ ᴀᴄᴄᴇᴘᴛᴇᴅ</b>\n"
