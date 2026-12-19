@@ -344,6 +344,70 @@ async def cmd_appeal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     )
 
 
+
+async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    await query.answer("Sending broadcast...")
+    user = query.from_user
+    if user.id != OWNER_ID:
+        return
+
+    formatted = broadcast_pending.pop(user.id, None)
+    if not formatted:
+        await query.edit_message_text(
+            "<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b>\n"
+            "Pʟᴇᴀꜱᴇ ᴛʀʏ /admin → Bʀᴏᴀᴅᴄᴀꜱᴛ ᴀɢᴀɪɴ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    groups = get_known_groups()
+    if not groups:
+        await query.edit_message_text(
+            "<blockquote>⚠️ <b>Kᴏɪ ɢʀᴏᴜᴘ ꜱᴀᴠᴇ ɴᴀʜɪ ʜᴀɪ (0 groups).</b>\n\n"
+            "Aᴘɴᴇ ʜᴀʀ ɢʀᴏᴜᴘ ᴍᴇ 1 ᴍᴇꜱꜱᴀɢᴇ (ᴊᴀɪꜱᴇ <code>hi</code>) ʙʜᴇᴊᴏ ᴛᴀᴋɪ ʙᴏᴛ ɢʀᴏᴜᴘ ID ꜱᴀᴠᴇ ᴋᴀʀ ʟᴇ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    sent_ok = 0
+    sent_fail = 0
+    errors = []
+    for gid in groups:
+        try:
+            sent_msg = await context.bot.send_message(
+                chat_id=gid,
+                text=formatted,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            )
+            try:
+                await context.bot.pin_chat_message(
+                    chat_id=gid,
+                    message_id=sent_msg.message_id,
+                    disable_notification=False,
+                )
+            except Exception as pe:
+                errors.append(f"{gid} pin error: {pe}")
+            sent_ok += 1
+        except Exception as e:
+            sent_fail += 1
+            errors.append(f"{gid}: {e}")
+
+    report = (
+        f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
+        f"<b>Gʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ:</b> {len(groups)}\n"
+        f"<b>Sᴇɴᴛ & Pɪɴɴᴇᴅ:</b> {sent_ok}\n"
+        f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>"
+    )
+    if errors:
+        err_text = html.escape("\n".join(errors[:5]))
+        report += f"\n<blockquote><b>Eʀʀᴏʀꜱ:</b>\n{err_text}</blockquote>"
+    await query.edit_message_text(report, parse_mode=ParseMode.HTML)
+
+
 async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     if not query or not query.from_user:
@@ -1131,6 +1195,7 @@ def main() -> None:
     app.add_handler(CommandHandler("appeal", cmd_appeal))
     app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("id", get_id))
+    app.add_handler(CallbackQueryHandler(handle_broadcast_send_cb, pattern="^admin_broadcast_send$"))
     app.add_handler(CallbackQueryHandler(handle_callbacks))
     app.add_handler(
         MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_broadcast_input),
