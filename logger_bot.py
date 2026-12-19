@@ -550,12 +550,20 @@ async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYP
         sent_fail = 0
         for gid in groups:
             try:
-                await context.bot.send_message(
+                sent_msg = await context.bot.send_message(
                     chat_id=gid,
                     text=formatted,
                     parse_mode=ParseMode.HTML,
                     disable_web_page_preview=True,
                 )
+                try:
+                    await context.bot.pin_chat_message(
+                        chat_id=gid,
+                        message_id=sent_msg.message_id,
+                        disable_notification=False,
+                    )
+                except Exception:
+                    pass
                 sent_ok += 1
             except Exception:
                 sent_fail += 1
