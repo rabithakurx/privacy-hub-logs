@@ -702,22 +702,78 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"old_send={can_send_flag(old_m)} new_send={can_send_flag(new_m)}"
     )
 
+    # ====== JOIN / JOIN REQUEST ACCEPTED BY ADMIN ======
     if old_status == ChatMemberStatus.LEFT and new_status == ChatMemberStatus.MEMBER:
+        if actor and target and actor.id != target.id:
+            text = (
+                f"<blockquote>✅ <b>Jᴏɪɴ ʀᴇǫᴜᴇꜱᴛ ᴀᴄᴄᴇᴘᴛᴇᴅ</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
+                f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+                f"<b>Aᴄᴄᴇᴘᴛᴇᴅ ʙʏ:</b> {mention_only(actor)}\n"
+                f"<b>Iᴅ:</b> {id_link(actor.id, actor.username)}\n"
+                f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
+            )
+        else:
+            text = (
+                f"<blockquote>📥 <b>Mᴇᴍʙᴇʀ ᴊᴏɪɴᴇᴅ</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
+                f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+                f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
+            )
+        await send_log(context, text)
+        return
+
+    # ====== LEAVE / KICKED BY ADMIN ======
+    if old_status in (ChatMemberStatus.MEMBER, ChatMemberStatus.RESTRICTED) and new_status == ChatMemberStatus.LEFT:
+        if actor and target and actor.id != target.id:
+            matched_kick = match_reason(chat.id, "BAN", target)
+            reason_text = html.escape(matched_kick["reason"]) if (matched_kick and matched_kick.get("reason")) else "Nᴏ ʀᴇᴀꜱᴏɴ ᴘʀᴏᴠɪᴅᴇᴅ"
+            text = (
+                f"<blockquote>👢 <b>Uꜱᴇʀ ᴋɪᴄᴋᴇᴅ</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
+                f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+                f"<b>Kɪᴄᴋᴇᴅ ʙʏ:</b> {mention_only(actor)}\n"
+                f"<b>Iᴅ:</b> {id_link(actor.id, actor.username)}\n"
+                f"<b>Rᴇᴀꜱᴏɴ:</b> {reason_text}\n"
+                f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
+            )
+        else:
+            text = (
+                f"<blockquote>📤 <b>Mᴇᴍʙᴇʀ ʟᴇꜰᴛ</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
+                f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+                f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
+            )
+        await send_log(context, text)
+        return
+
+    # ====== PROMOTE / DEMOTE (ADMIN ACTIONS) ======
+    if old_status != ChatMemberStatus.ADMINISTRATOR and new_status == ChatMemberStatus.ADMINISTRATOR:
         text = (
-            f"<blockquote>📥 <b>Mᴇᴍʙᴇʀ ᴊᴏɪɴᴇᴅ</b>\n"
+            f"<blockquote>👑 <b>Aᴅᴍɪɴ ᴘʀᴏᴍᴏᴛᴇᴅ</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
-            f"<b>Iᴅ:</b> {id_link(target.id, target.username)}</blockquote>"
+            f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+            f"<b>Pʀᴏᴍᴏᴛᴇᴅ ʙʏ:</b> {mention_only(actor)}\n"
+            f"<b>Iᴅ:</b> {id_link(actor.id, actor.username)}\n"
+            f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
         )
         await send_log(context, text)
         return
 
-    if old_status == ChatMemberStatus.MEMBER and new_status == ChatMemberStatus.LEFT:
+    if old_status == ChatMemberStatus.ADMINISTRATOR and new_status != ChatMemberStatus.ADMINISTRATOR:
         text = (
-            f"<blockquote>📤 <b>Mᴇᴍʙᴇʀ ʟᴇꜰᴛ</b>\n"
+            f"<blockquote>🔻 <b>Aᴅᴍɪɴ ᴅᴇᴍᴏᴛᴇᴅ</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"<b>Uꜱᴇʀ:</b> {mention_only(target)}\n"
-            f"<b>Iᴅ:</b> {id_link(target.id, target.username)}</blockquote>"
+            f"<b>Iᴅ:</b> {id_link(target.id, target.username)}\n"
+            f"<b>Dᴇᴍᴏᴛᴇᴅ ʙʏ:</b> {mention_only(actor)}\n"
+            f"<b>Iᴅ:</b> {id_link(actor.id, actor.username)}\n"
+            f"<b>Tɪᴍᴇ:</b> {now_ist()}</blockquote>"
         )
         await send_log(context, text)
         return
