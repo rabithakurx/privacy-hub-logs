@@ -356,8 +356,9 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
 
     formatted = broadcast_pending.pop(user.id, None)
     if not formatted:
-        await query.edit_message_text(
-            "<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b>\n"
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text="<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b>\n"
             "Pʟᴇᴀꜱᴇ ᴛʀʏ /admin → Bʀᴏᴀᴅᴄᴀꜱᴛ ᴀɢᴀɪɴ.</blockquote>",
             parse_mode=ParseMode.HTML,
         )
@@ -365,8 +366,9 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
 
     groups = get_known_groups()
     if not groups:
-        await query.edit_message_text(
-            "<blockquote>⚠️ <b>Kᴏɪ ɢʀᴏᴜᴘ ꜱᴀᴠᴇ ɴᴀʜɪ ʜᴀɪ (0 groups).</b>\n\n"
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text="<blockquote>⚠️ <b>Kᴏɪ ɢʀᴏᴜᴘ ꜱᴀᴠᴇ ɴᴀʜɪ ʜᴀɪ (0 groups).</b>\n\n"
             "Aᴘɴᴇ ʜᴀʀ ɢʀᴏᴜᴘ ᴍᴇ 1 ᴍᴇꜱꜱᴀɢᴇ (ᴊᴀɪꜱᴇ <code>hi</code>) ʙʜᴇᴊᴏ ᴛᴀᴋɪ ʙᴏᴛ ɢʀᴏᴜᴘ ID ꜱᴀᴠᴇ ᴋᴀʀ ʟᴇ.</blockquote>",
             parse_mode=ParseMode.HTML,
         )
@@ -405,7 +407,7 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
     if errors:
         err_text = html.escape("\n".join(errors[:5]))
         report += f"\n<blockquote><b>Eʀʀᴏʀꜱ:</b>\n{err_text}</blockquote>"
-    await query.edit_message_text(report, parse_mode=ParseMode.HTML)
+    await context.bot.send_message(chat_id=OWNER_ID, text=report, parse_mode=ParseMode.HTML)
 
 
 async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
