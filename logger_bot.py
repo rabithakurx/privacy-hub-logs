@@ -1,12 +1,12 @@
-import os
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import html
+import os
 import re
 import sqlite3
+import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from telegram import (
     BotCommand,
@@ -28,12 +28,12 @@ from telegram.ext import (
 )
 
 # ========= Final Settings =========
-BOT_TOKEN = "9258570066:AAG8p0pM4fydXN_Zl3R_qeqzeXVsL4qAqC4"
-LOG_CHANNEL_ID = -1005633002534
-OWNER_ID = 8707763476
-OWNER_USERNAME = "rabithakurx"
-GROUP_LINK = "https://t.me/+C0Xyii6qOtpjMzA1"
-DB_FILE = "logs.db"
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9258570066:AAG8p0pM4fydXN_Zl3R_qeqzeXVsL4qAqC4")
+LOG_CHANNEL_ID = int(os.environ.get("LOG_CHANNEL_ID", "-1005633002534"))
+OWNER_ID = int(os.environ.get("OWNER_ID", "8707763476"))
+OWNER_USERNAME = os.environ.get("OWNER_USERNAME", "rabithakurx")
+GROUP_LINK = os.environ.get("GROUP_LINK", "https://t.me/+C0Xyii6qOtpjMzA1")
+DB_FILE = os.environ.get("DB_FILE", "logs.db")
 # ==================================
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -43,47 +43,13 @@ user_appeal_state = {}
 support_waiting = set()
 support_msg_map = {}
 user_reply_map = {}
-
 broadcast_waiting = set()
 broadcast_pending = {}
 
 _SMALL_CAPS_MAP = str.maketrans(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
-    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ"
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ",
 )
-
-def to_small_caps(text: str) -> str:
-    return text.translate(_SMALL_CAPS_MAP)
-
-def format_broadcast_html(raw_text: str) -> str:
-    stripped = raw_text.strip()
-    # Agar user ne pehle se <blockquote> likha ho
-    if stripped.lower().startswith("<blockquote") and stripped.lower().endswith("</blockquote>"):
-        inner = re.sub(r"^<blockquote[^>]*>", "", stripped, flags=re.IGNORECASE)
-        inner = re.sub(r"</blockquote>$", "", inner, flags=re.IGNORECASE).strip()
-        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
-    # Agar user ne ">" quote se shuru kiya ho
-    if stripped.startswith(">"):
-        inner = re.sub(r"^>+\s*", "", stripped, flags=re.MULTILINE).strip()
-        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
-    # Normal text ko automatic small caps + blockquote
-    return f"<blockquote>{html.escape(to_small_caps(stripped))}</blockquote>"
-
-def save_known_group(chat_id: int) -> None:
-    if chat_id >= 0:
-        return
-    conn = sqlite3.connect(DB_FILE)
-    conn.execute("INSERT OR IGNORE INTO known_groups (chat_id) VALUES (?)", (chat_id,))
-    conn.execute("CREATE TABLE IF NOT EXISTS known_groups (chat_id INTEGER PRIMARY KEY)")
-    conn.commit()
-    conn.close()
-
-def get_known_groups():
-    conn = sqlite3.connect(DB_FILE)
-    rows = conn.execute("SELECT chat_id FROM known_groups").fetchall()
-    conn.close()
-    return [r[0] for r in rows]
-
 
 CMD_PATTERN = re.compile(
     r"^[!/\.](?P<cmd>(?:[dst]?banp?|[ds]?kickp?|[dst]?mutep?|unbanp?|unmutep?))(?:@\w+)?(?:\s+(?P<args>.+))?$",
@@ -98,6 +64,22 @@ DURATION_PATTERN = re.compile(r"^\d+[smhdw]$", re.IGNORECASE)
 
 def now_ist() -> str:
     return datetime.now(IST).strftime("%d-%m-%Y %I:%M:%S %p IST")
+
+
+def to_small_caps(text: str) -> str:
+    return text.translate(_SMALL_CAPS_MAP)
+
+
+def format_broadcast_html(raw_text: str) -> str:
+    stripped = raw_text.strip()
+    if stripped.lower().startswith("<blockquote") and stripped.lower().endswith("</blockquote>"):
+        inner = re.sub(r"^<blockquote[^>]*>", "", stripped, flags=re.IGNORECASE)
+        inner = re.sub(r"</blockquote>$", "", inner, flags=re.IGNORECASE).strip()
+        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
+    if stripped.startswith(">"):
+        inner = re.sub(r"^>+\s*", "", stripped, flags=re.MULTILINE).strip()
+        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
+    return f"<blockquote>{html.escape(to_small_caps(stripped))}</blockquote>"
 
 
 def blue_btn(text: str, **kwargs) -> InlineKeyboardButton:
@@ -125,8 +107,31 @@ def init_db() -> None:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS known_groups (
+            chat_id INTEGER PRIMARY KEY
+        )
+        """
+    )
     conn.commit()
     conn.close()
+
+
+def save_known_group(chat_id: int) -> None:
+    if chat_id >= 0 or chat_id == LOG_CHANNEL_ID:
+        return
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("INSERT OR IGNORE INTO known_groups (chat_id) VALUES (?)", (chat_id,))
+    conn.commit()
+    conn.close()
+
+
+def get_known_groups():
+    conn = sqlite3.connect(DB_FILE)
+    rows = conn.execute("SELECT chat_id FROM known_groups").fetchall()
+    conn.close()
+    return [r[0] for r in rows]
 
 
 def save_action_log(
@@ -251,13 +256,13 @@ def start_text(user) -> str:
     )
 
 
-
 async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     user = update.effective_user
     if not msg or not user or user.id != OWNER_ID:
         return
     broadcast_waiting.discard(user.id)
+    broadcast_pending.pop(user.id, None)
     kb = InlineKeyboardMarkup([
         [blue_btn("Bʀᴏᴀᴅᴄᴀꜱᴛ", callback_data="admin_broadcast")],
     ])
@@ -295,15 +300,12 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
-
 async def cmd_support(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     user = update.effective_user
     if not msg or not user:
         return
-
     bot_username = context.bot.username
-    # Group me ho to blue button bhejo jo bot ke DM me open ho
     if update.effective_chat and update.effective_chat.type in ("group", "supergroup"):
         kb = InlineKeyboardMarkup([
             [blue_btn("Sᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{bot_username}?start=support")]
@@ -315,7 +317,6 @@ async def cmd_support(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             reply_markup=kb,
         )
     else:
-        # Agar direct DM me /support likhe to seedha support mode on
         user_appeal_state.pop(user.id, None)
         support_waiting.add(user.id)
         await msg.reply_text(
@@ -344,7 +345,6 @@ async def cmd_appeal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     )
 
 
-
 async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     if not query or not query.from_user:
@@ -358,8 +358,7 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
     if not formatted:
         await context.bot.send_message(
             chat_id=OWNER_ID,
-            text="<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b>\n"
-            "Pʟᴇᴀꜱᴇ ᴛʀʏ /admin → Bʀᴏᴀᴅᴄᴀꜱᴛ ᴀɢᴀɪɴ.</blockquote>",
+            text="<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b>\nPʟᴇᴀꜱᴇ ᴛʀʏ /admin → Bʀᴏᴀᴅᴄᴀꜱᴛ ᴀɢᴀɪɴ.</blockquote>",
             parse_mode=ParseMode.HTML,
         )
         return
@@ -368,8 +367,10 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
     if not groups:
         await context.bot.send_message(
             chat_id=OWNER_ID,
-            text="<blockquote>⚠️ <b>Kᴏɪ ɢʀᴏᴜᴘ ꜱᴀᴠᴇ ɴᴀʜɪ ʜᴀɪ (0 groups).</b>\n\n"
-            "Aᴘɴᴇ ʜᴀʀ ɢʀᴏᴜᴘ ᴍᴇ 1 ᴍᴇꜱꜱᴀɢᴇ (ᴊᴀɪꜱᴇ <code>hi</code>) ʙʜᴇᴊᴏ ᴛᴀᴋɪ ʙᴏᴛ ɢʀᴏᴜᴘ ID ꜱᴀᴠᴇ ᴋᴀʀ ʟᴇ.</blockquote>",
+            text=(
+                "<blockquote>⚠️ <b>Kᴏɪ ɢʀᴏᴜᴘ ꜱᴀᴠᴇ ɴᴀʜɪ ʜᴀɪ (0 groups).</b>\n\n"
+                "Aᴘɴᴇ ʜᴀʀ ɢʀᴏᴜᴘ ᴍᴇ 1 ᴍᴇꜱꜱᴀɢᴇ (ᴊᴀɪꜱᴇ <code>hi</code>) ʙʜᴇᴊᴏ ᴛᴀᴋɪ ʙᴏᴛ ɢʀᴏᴜᴘ ID ꜱᴀᴠᴇ ᴋᴀʀ ʟᴇ.</blockquote>"
+            ),
             parse_mode=ParseMode.HTML,
         )
         return
@@ -407,7 +408,11 @@ async def handle_broadcast_send_cb(update: Update, context: ContextTypes.DEFAULT
     if errors:
         err_text = html.escape("\n".join(errors[:5]))
         report += f"\n<blockquote><b>Eʀʀᴏʀꜱ:</b>\n{err_text}</blockquote>"
-    await context.bot.send_message(chat_id=OWNER_ID, text=report, parse_mode=ParseMode.HTML)
+    await context.bot.send_message(
+        chat_id=OWNER_ID,
+        text=report,
+        parse_mode=ParseMode.HTML,
+    )
 
 
 async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -419,7 +424,30 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     data = query.data or ""
     user = query.from_user
 
-    if data == "appeal_menu":
+    if data == "admin_broadcast":
+        if user.id != OWNER_ID:
+            return
+        broadcast_waiting.add(user.id)
+        broadcast_pending.pop(user.id, None)
+        await query.edit_message_text(
+            "<blockquote>📢 <b>Bʀᴏᴀᴅᴄᴀꜱᴛ</b>\n\n"
+            "Sᴇɴᴅ ʏᴏᴜʀ ᴍᴇꜱꜱᴀɢᴇ ʙᴇʟᴏᴡ.\n"
+            "Iᴛ ᴡɪʟʟ ꜱʜᴏᴡ ᴀ <b>Pʀᴇᴠɪᴇᴡ</b> ɪɴ <b>ꜱᴍᴀʟʟ ᴄᴀᴘꜱ</b> + <b>ǫᴜᴏᴛᴇ</b> ꜰᴏʀᴍᴀᴛ ʙᴇꜰᴏʀᴇ ꜱᴇɴᴅɪɴɢ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[blue_btn("Cᴀɴᴄᴇʟ", callback_data="admin_cancel")]]),
+        )
+
+    elif data == "admin_cancel":
+        if user.id != OWNER_ID:
+            return
+        broadcast_waiting.discard(user.id)
+        broadcast_pending.pop(user.id, None)
+        await query.edit_message_text(
+            "<blockquote>❌ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴀɴᴄᴇʟʟᴇᴅ.</b></blockquote>",
+            parse_mode=ParseMode.HTML,
+        )
+
+    elif data == "appeal_menu":
         user_appeal_state.pop(user.id, None)
         support_waiting.discard(user.id)
         text = (
@@ -444,80 +472,6 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             text,
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[blue_btn("Bᴀᴄᴋ", callback_data="appeal_back")]]),
-        )
-
-    elif data == "admin_broadcast":
-        if user.id != OWNER_ID:
-            return
-        broadcast_waiting.add(user.id)
-        await query.edit_message_text(
-            "<blockquote>📢 <b>Bʀᴏᴀᴅᴄᴀꜱᴛ</b>\n\n"
-            "Sᴇɴᴅ ʏᴏᴜʀ ᴍᴇꜱꜱᴀɢᴇ ʙᴇʟᴏᴡ.\n"
-            "Iᴛ ᴡɪʟʟ ʙᴇ ꜱᴇɴᴛ ᴛᴏ ᴀʟʟ ɢʀᴏᴜᴘꜱ ɪɴ <b>ꜱᴍᴀʟʟ ᴄᴀᴘꜱ</b> ᴀɴᴅ <b>ǫᴜᴏᴛᴇ</b> ꜰᴏʀᴍᴀᴛ.</blockquote>",
-            parse_mode=ParseMode.HTML,
-            reply_markup=InlineKeyboardMarkup([[blue_btn("Cᴀɴᴄᴇʟ", callback_data="admin_cancel")]]),
-        )
-
-    elif data == "admin_broadcast_send":
-        if user.id != OWNER_ID:
-            return
-        formatted = broadcast_pending.pop(user.id, None)
-        if not formatted:
-            await query.edit_message_text(
-                "<blockquote>⚠️ <b>Nᴏ ᴘᴇɴᴅɪɴɢ ʙʀᴏᴀᴅᴄᴀꜱᴛ ꜰᴏᴜɴᴅ.</b></blockquote>",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        groups = get_known_groups()
-        if not groups:
-            await query.edit_message_text(
-                "<blockquote>⚠️ <b>Nᴏ ɢʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ ʏᴇᴛ.</b>\n"
-                "Sᴇɴᴅ ᴀ ᴍᴇꜱꜱᴀɢᴇ ɪɴ ʏᴏᴜʀ ɢʀᴏᴜᴘ ꜰɪʀꜱᴛ ꜱᴏ ᴛʜᴇ ʙᴏᴛ ꜱᴀᴠᴇꜱ ɪᴛ.</blockquote>",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        sent_ok = 0
-        sent_fail = 0
-        for gid in groups:
-            try:
-                sent_msg = await context.bot.send_message(
-                    chat_id=gid,
-                    text=formatted,
-                    parse_mode=ParseMode.HTML,
-                    disable_web_page_preview=True,
-                )
-                try:
-                    await context.bot.pin_chat_message(
-                        chat_id=gid,
-                        message_id=sent_msg.message_id,
-                        disable_notification=False,
-                    )
-                except Exception:
-                    pass
-                sent_ok += 1
-            except Exception as e:
-                print(f"[ERROR] Broadcast failed for {gid}: {e}")
-                sent_fail += 1
-                await context.bot.send_message(
-                    chat_id=OWNER_ID,
-                    text=f"<blockquote>⚠️ <b>Fᴀɪʟᴇᴅ ɪɴ {gid}:</b>\n{html.escape(str(e))}</blockquote>",
-                    parse_mode=ParseMode.HTML,
-                )
-        await query.edit_message_text(
-            f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
-            f"<b>Gʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ:</b> {len(groups)}\n"
-            f"<b>Sᴇɴᴛ & Pɪɴɴᴇᴅ:</b> {sent_ok}\n"
-            f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>",
-            parse_mode=ParseMode.HTML,
-        )
-
-    elif data == "admin_cancel":
-        if user.id != OWNER_ID:
-            return
-        broadcast_waiting.discard(user.id)
-        await query.edit_message_text(
-            "<blockquote>❌ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴀɴᴄᴇʟʟᴇᴅ.</b></blockquote>",
-            parse_mode=ParseMode.HTML,
         )
 
     elif data == "appeal_back":
@@ -575,79 +529,6 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         )
 
 
-async def handle_appeal_id_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = update.effective_message
-    user = update.effective_user
-    chat = update.effective_chat
-    if not msg or not user or not chat or chat.type != "private" or not msg.text:
-        return
-
-    if user.id not in user_appeal_state:
-        return
-
-    action_type = user_appeal_state[user.id]
-    raw_id = msg.text.strip()
-
-    if not raw_id.isdigit():
-        await msg.reply_text(
-            "<blockquote>❌ <b>Iɴᴠᴀʟɪᴅ ɪᴅ!</b>\n\nPʟᴇᴀꜱᴇ ꜱᴇɴᴅ ᴀ ᴠᴀʟɪᴅ ɴᴜᴍᴇʀɪᴄ <b>Uꜱᴇʀ ɪᴅ</b>.</blockquote>",
-            parse_mode=ParseMode.HTML,
-            reply_markup=back_to_menu_keyboard(),
-        )
-        return
-
-    target_id = int(raw_id)
-    user_appeal_state.pop(user.id, None)
-
-    row = get_latest_log(target_id, action_type)
-    label = "Bᴀɴ" if action_type == "BAN" else "Mᴜᴛᴇ"
-
-    if not row:
-        not_msg = (
-            "<blockquote>✅ <b>Yᴏᴜ ᴀʀᴇ ɴᴏᴛ ᴍᴜᴛᴇᴅ!</b>\n\n"
-            "Nᴏ ᴀᴄᴛɪᴠᴇ ᴍᴜᴛᴇ ʀᴇᴄᴏʀᴅ ᴡᴀꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ ᴛʜɪꜱ ɪᴅ.</blockquote>"
-            if action_type == "MUTE"
-            else "<blockquote>✅ <b>Yᴏᴜ ᴀʀᴇ ɴᴏᴛ ʙᴀɴɴᴇᴅ!</b>\n\n"
-            "Nᴏ ᴀᴄᴛɪᴠᴇ ʙᴀɴ ʀᴇᴄᴏʀᴅ ᴡᴀꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ ᴛʜɪꜱ ɪᴅ.</blockquote>"
-        )
-        await msg.reply_text(
-            not_msg,
-            parse_mode=ParseMode.HTML,
-            reply_markup=InlineKeyboardMarkup([
-                [blue_btn("Cᴏɴᴛᴀᴄᴛ ᴏᴡɴᴇʀ", url=owner_url())],
-                [blue_btn("Bᴀᴄᴋ", callback_data="appeal_menu")],
-            ]),
-        )
-        return
-
-    reason, actor_name, actor_id, issuer_name, issuer_id = row
-    reason_disp = html.escape(reason) if reason else "Nᴏ ʀᴇᴀꜱᴏɴ ᴘʀᴏᴠɪᴅᴇᴅ"
-
-    contact_id = issuer_id or actor_id or OWNER_ID
-    contact_name = html.escape(issuer_name or actor_name or "Admin")
-
-    text = (
-        f"<blockquote><b>{label} ᴅᴇᴛᴀɪʟꜱ</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"<b>Uꜱᴇʀ ɪᴅ:</b> {id_link(target_id)}\n"
-        f"<b>Aᴄᴛɪᴏɴ ʙʏ:</b> <a href=\"tg://user?id={contact_id}\">{contact_name}</a>\n"
-        f"<b>Rᴇᴀꜱᴏɴ:</b> {reason_disp}</blockquote>"
-    )
-
-    kb = InlineKeyboardMarkup([
-        [blue_btn("Cᴏɴᴛᴀᴄᴛ ᴀᴅᴍɪɴ", url=f"tg://user?id={contact_id}")],
-        [blue_btn("Bᴀᴄᴋ", callback_data="appeal_menu")],
-    ])
-
-    await msg.reply_text(
-        text,
-        parse_mode=ParseMode.HTML,
-        reply_markup=kb,
-        disable_web_page_preview=True,
-    )
-
-
-
 async def handle_broadcast_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     user = update.effective_user
@@ -676,52 +557,72 @@ async def handle_broadcast_input(update: Update, context: ContextTypes.DEFAULT_T
     )
 
 
+async def handle_appeal_id_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.effective_message
+    user = update.effective_user
+    chat = update.effective_chat
+    if not msg or not user or not chat or chat.type != "private" or not msg.text:
+        return
+    if user.id not in user_appeal_state:
+        return
+
+    action_type = user_appeal_state[user.id]
+    raw_id = msg.text.strip()
+    if not raw_id.isdigit():
+        await msg.reply_text(
+            "<blockquote>❌ <b>Iɴᴠᴀʟɪᴅ ɪᴅ!</b>\n\nPʟᴇᴀꜱᴇ ꜱᴇɴᴅ ᴀ ᴠᴀʟɪᴅ ɴᴜᴍᴇʀɪᴄ <b>Uꜱᴇʀ ɪᴅ</b>.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=back_to_menu_keyboard(),
+        )
+        return
+
+    target_id = int(raw_id)
+    user_appeal_state.pop(user.id, None)
+    row = get_latest_log(target_id, action_type)
+    label = "Bᴀɴ" if action_type == "BAN" else "Mᴜᴛᴇ"
+
+    if not row:
+        not_msg = (
+            "<blockquote>✅ <b>Yᴏᴜ ᴀʀᴇ ɴᴏᴛ ᴍᴜᴛᴇᴅ!</b>\n\n"
+            "Nᴏ ᴀᴄᴛɪᴠᴇ ᴍᴜᴛᴇ ʀᴇᴄᴏʀᴅ ᴡᴀꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ ᴛʜɪꜱ ɪᴅ.</blockquote>"
+            if action_type == "MUTE"
+            else "<blockquote>✅ <b>Yᴏᴜ ᴀʀᴇ ɴᴏᴛ ʙᴀɴɴᴇᴅ!</b>\n\n"
+            "Nᴏ ᴀᴄᴛɪᴠᴇ ʙᴀɴ ʀᴇᴄᴏʀᴅ ᴡᴀꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ ᴛʜɪꜱ ɪᴅ.</blockquote>"
+        )
+        await msg.reply_text(
+            not_msg,
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([
+                [blue_btn("Cᴏɴᴛᴀᴄᴛ ᴏᴡɴᴇʀ", url=owner_url())],
+                [blue_btn("Bᴀᴄᴋ", callback_data="appeal_menu")],
+            ]),
+        )
+        return
+
+    reason, actor_name, actor_id, issuer_name, issuer_id = row
+    reason_disp = html.escape(reason) if reason else "Nᴏ ʀᴇᴀꜱᴏɴ ᴘʀᴏᴠɪᴅᴇᴅ"
+    contact_id = issuer_id or actor_id or OWNER_ID
+    contact_name = html.escape(issuer_name or actor_name or "Admin")
+
+    text = (
+        f"<blockquote><b>{label} ᴅᴇᴛᴀɪʟꜱ</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"<b>Uꜱᴇʀ ɪᴅ:</b> {id_link(target_id)}\n"
+        f"<b>Aᴄᴛɪᴏɴ ʙʏ:</b> <a href=\"tg://user?id={contact_id}\">{contact_name}</a>\n"
+        f"<b>Rᴇᴀꜱᴏɴ:</b> {reason_disp}</blockquote>"
+    )
+    kb = InlineKeyboardMarkup([
+        [blue_btn("Cᴏɴᴛᴀᴄᴛ ᴀᴅᴍɪɴ", url=f"tg://user?id={contact_id}")],
+        [blue_btn("Bᴀᴄᴋ", callback_data="appeal_menu")],
+    ])
+    await msg.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=kb, disable_web_page_preview=True)
+
+
 async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     user = update.effective_user
     chat = update.effective_chat
     if not msg or not user or not chat or chat.type != "private":
-        return
-
-    # OWNER BROADCAST MODE
-    if user.id == OWNER_ID and user.id in broadcast_waiting and msg.text:
-        broadcast_waiting.discard(user.id)
-        groups = get_known_groups()
-        if not groups:
-            await msg.reply_text(
-                "<blockquote>⚠️ <b>Nᴏ ɢʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ ʏᴇᴛ.</b>\n"
-                "Sᴇɴᴅ ᴀ ᴍᴇꜱꜱᴀɢᴇ ɪɴ ʏᴏᴜʀ ɢʀᴏᴜᴘ ꜰɪʀꜱᴛ ꜱᴏ ᴛʜᴇ ʙᴏᴛ ꜱᴀᴠᴇꜱ ɪᴛ.</blockquote>",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        formatted = format_broadcast_html(msg.text)
-        sent_ok = 0
-        sent_fail = 0
-        for gid in groups:
-            try:
-                sent_msg = await context.bot.send_message(
-                    chat_id=gid,
-                    text=formatted,
-                    parse_mode=ParseMode.HTML,
-                    disable_web_page_preview=True,
-                )
-                try:
-                    await context.bot.pin_chat_message(
-                        chat_id=gid,
-                        message_id=sent_msg.message_id,
-                        disable_notification=False,
-                    )
-                except Exception:
-                    pass
-                sent_ok += 1
-            except Exception:
-                sent_fail += 1
-        await msg.reply_text(
-            f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
-            f"<b>Sᴇɴᴛ:</b> {sent_ok}\n"
-            f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>",
-            parse_mode=ParseMode.HTML,
-        )
         return
 
     if user.id == OWNER_ID and msg.reply_to_message:
@@ -737,26 +638,17 @@ async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYP
                         parse_mode=ParseMode.HTML,
                     )
                 else:
-                    await context.bot.send_message(
-                        chat_id=target_uid,
-                        text=header,
-                        parse_mode=ParseMode.HTML,
-                    )
+                    await context.bot.send_message(chat_id=target_uid, text=header, parse_mode=ParseMode.HTML)
                     sent_to_user = await msg.copy(chat_id=target_uid)
                 user_reply_map[sent_to_user.message_id] = target_uid
                 await msg.reply_text("<blockquote>✅ <b>Rᴇᴘʟʏ ꜱᴇɴᴛ ᴛᴏ ᴜꜱᴇʀ!</b></blockquote>", parse_mode=ParseMode.HTML)
             except Exception as e:
-                await msg.reply_text(
-                    f"<blockquote>❌ <b>Fᴀɪʟᴇᴅ:</b> {html.escape(str(e))}</blockquote>",
-                    parse_mode=ParseMode.HTML,
-                )
+                await msg.reply_text(f"<blockquote>❌ <b>Fᴀɪʟᴇᴅ:</b> {html.escape(str(e))}</blockquote>", parse_mode=ParseMode.HTML)
             return
 
     is_replying_to_support = (
-        msg.reply_to_message is not None
-        and msg.reply_to_message.message_id in user_reply_map
+        msg.reply_to_message is not None and msg.reply_to_message.message_id in user_reply_map
     )
-
     if user.id in support_waiting or is_replying_to_support:
         support_waiting.discard(user.id)
         try:
@@ -785,10 +677,7 @@ async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYP
                     reply_to_message_id=sent_header.message_id,
                 )
             else:
-                sent_msg = await msg.copy(
-                    chat_id=OWNER_ID,
-                    reply_to_message_id=sent_header.message_id,
-                )
+                sent_msg = await msg.copy(chat_id=OWNER_ID, reply_to_message_id=sent_header.message_id)
             support_msg_map[sent_msg.message_id] = user.id
 
             await msg.reply_text(
@@ -797,10 +686,7 @@ async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYP
                 parse_mode=ParseMode.HTML,
             )
         except Exception as e:
-            await msg.reply_text(
-                f"<blockquote>❌ <b>Eʀʀᴏʀ:</b> {html.escape(str(e))}</blockquote>",
-                parse_mode=ParseMode.HTML,
-            )
+            await msg.reply_text(f"<blockquote>❌ <b>Eʀʀᴏʀ:</b> {html.escape(str(e))}</blockquote>", parse_mode=ParseMode.HTML)
 
 
 def classify_cmd(cmd: str) -> str:
@@ -826,20 +712,20 @@ def prune_reasons(chat_id: int) -> None:
 async def capture_group_commands(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     chat = update.effective_chat
-    if not msg or not chat or not msg.text:
+    if not msg or not chat:
         return
-
     if chat.type in ("group", "supergroup"):
         save_known_group(chat.id)
-    text_str = msg.text.strip()
+    if not msg.text:
+        return
 
+    text_str = msg.text.strip()
     ma = APPROVE_PATTERN.match(text_str)
     if ma:
         cmd_name = ma.group("cmd").lower()
         is_unapprove = cmd_name.startswith("unapprove")
         title = "❌ Uꜱᴇʀ ᴜɴᴀᴘᴘʀᴏᴠᴇᴅ" if is_unapprove else "✅ Uꜱᴇʀ ᴀᴘᴘʀᴏᴠᴇᴅ"
         by_label = "Uɴᴀᴘᴘʀᴏᴠᴇᴅ ʙʏ" if is_unapprove else "Aᴘᴘʀᴏᴠᴇᴅ ʙʏ"
-
         issuer = msg.from_user
         target_str = None
         target_id_str = None
@@ -879,7 +765,6 @@ async def capture_group_commands(update: Update, context: ContextTypes.DEFAULT_T
 
     action_type = classify_cmd(m.group("cmd"))
     args = (m.group("args") or "").strip()
-
     target_id = None
     target_username = None
     reason = None
@@ -929,7 +814,6 @@ def match_reason(chat_id: int, action_type: str, target_user):
         return None
     t_id = target_user.id
     t_uname = (target_user.username or "").lower() or None
-
     for entry in reversed(dq):
         if entry["action"] != action_type:
             continue
@@ -957,7 +841,6 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     cm = update.chat_member
     if not cm:
         return
-
     chat = cm.chat
     if chat.type not in ("group", "supergroup"):
         return
@@ -975,8 +858,12 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"old_send={can_send_flag(old_m)} new_send={can_send_flag(new_m)}"
     )
 
-    # ====== JOIN / JOIN REQUEST ACCEPTED BY ADMIN ======
-    if new_status == ChatMemberStatus.MEMBER and old_status not in (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER):
+    # JOIN / JOIN REQUEST ACCEPTED BY ADMIN
+    if new_status == ChatMemberStatus.MEMBER and old_status not in (
+        ChatMemberStatus.MEMBER,
+        ChatMemberStatus.ADMINISTRATOR,
+        ChatMemberStatus.OWNER,
+    ):
         if actor and target and actor.id != target.id:
             text = (
                 f"<blockquote>✅ <b>Jᴏɪɴ ʀᴇǫᴜᴇꜱᴛ ᴀᴄᴄᴇᴘᴛᴇᴅ</b>\n"
@@ -998,11 +885,15 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await send_log(context, text)
         return
 
-    # ====== LEAVE / KICKED BY ADMIN ======
+    # LEAVE / KICKED BY ADMIN
     if old_status in (ChatMemberStatus.MEMBER, ChatMemberStatus.RESTRICTED) and new_status == ChatMemberStatus.LEFT:
         if actor and target and actor.id != target.id:
             matched_kick = match_reason(chat.id, "BAN", target)
-            reason_text = html.escape(matched_kick["reason"]) if (matched_kick and matched_kick.get("reason")) else "Nᴏ ʀᴇᴀꜱᴏɴ ᴘʀᴏᴠɪᴅᴇᴅ"
+            reason_text = (
+                html.escape(matched_kick["reason"])
+                if (matched_kick and matched_kick.get("reason"))
+                else "Nᴏ ʀᴇᴀꜱᴏɴ ᴘʀᴏᴠɪᴅᴇᴅ"
+            )
             text = (
                 f"<blockquote>👢 <b>Uꜱᴇʀ ᴋɪᴄᴋᴇᴅ</b>\n"
                 f"━━━━━━━━━━━━━━━━━━\n"
@@ -1024,7 +915,7 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await send_log(context, text)
         return
 
-    # ====== PROMOTE / DEMOTE (ADMIN ACTIONS) ======
+    # PROMOTE / DEMOTE
     if old_status != ChatMemberStatus.ADMINISTRATOR and new_status == ChatMemberStatus.ADMINISTRATOR:
         text = (
             f"<blockquote>👑 <b>Aᴅᴍɪɴ ᴘʀᴏᴍᴏᴛᴇᴅ</b>\n"
@@ -1056,7 +947,6 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     action_label = None
     reason_key = None
-
     old_can_send = can_send_flag(old_m)
     new_can_send = can_send_flag(new_m)
 
@@ -1105,11 +995,8 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"<b>Iᴅ:</b> {id_link(target.id, target.username)}",
         f"<b>Aᴄᴛɪᴏɴ ʙʏ:</b> {actor_name}",
     ]
-
     if issuer_id:
-        lines.append(
-            f"<b>Cᴏᴍᴍᴀɴᴅ ʙʏ:</b> <a href=\"tg://user?id={issuer_id}\">{html.escape(issuer_name)}</a>"
-        )
+        lines.append(f"<b>Cᴏᴍᴍᴀɴᴅ ʙʏ:</b> <a href=\"tg://user?id={issuer_id}\">{html.escape(issuer_name)}</a>")
         lines.append(f"<b>Iᴅ:</b> {id_link(issuer_id)}")
 
     if reason_key in ("BAN", "MUTE"):
@@ -1129,15 +1016,12 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         )
         lines.append(f"<b>Rᴇᴀꜱᴏɴ:</b> {reason_text}</blockquote>")
         appeal_target_id = issuer_id or (actor.id if actor and not actor.is_bot else OWNER_ID)
-        markup = InlineKeyboardMarkup([
-            [blue_btn("Aᴘᴘᴇᴀʟ", url=f"tg://user?id={appeal_target_id}")]
-        ])
+        markup = InlineKeyboardMarkup([[blue_btn("Aᴘᴘᴇᴀʟ", url=f"tg://user?id={appeal_target_id}")]])
     else:
         lines[-1] = lines[-1] + "</blockquote>"
         markup = None
 
     await send_log(context, "\n".join(lines), reply_markup=markup)
-
 
 
 async def auto_save_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1177,12 +1061,12 @@ async def post_init(application: Application) -> None:
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
-
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"OK")
+
 
 def start_health_server():
     port = int(os.environ.get("PORT", 10000))
@@ -1220,7 +1104,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, auto_save_group), group=10)
 
     threading.Thread(target=start_health_server, daemon=True).start()
-    print("🚀 Privacy Hub Logs Bot चालू है...")
+    print("🚀 Privacy Hub Logs Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
