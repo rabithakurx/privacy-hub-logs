@@ -432,8 +432,14 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             except Exception as e:
                 print(f"[ERROR] Broadcast failed for {gid}: {e}")
                 sent_fail += 1
+                await context.bot.send_message(
+                    chat_id=OWNER_ID,
+                    text=f"<blockquote>⚠️ <b>Fᴀɪʟᴇᴅ ɪɴ {gid}:</b>\n{html.escape(str(e))}</blockquote>",
+                    parse_mode=ParseMode.HTML,
+                )
         await query.edit_message_text(
             f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
+            f"<b>Gʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ:</b> {len(groups)}\n"
             f"<b>Sᴇɴᴛ & Pɪɴɴᴇᴅ:</b> {sent_ok}\n"
             f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>",
             parse_mode=ParseMode.HTML,
@@ -1067,6 +1073,13 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await send_log(context, "\n".join(lines), reply_markup=markup)
 
 
+
+async def auto_save_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat = update.effective_chat
+    if chat and chat.type in ("group", "supergroup"):
+        save_known_group(chat.id)
+
+
 async def get_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat = update.effective_chat
     if not chat:
@@ -1136,6 +1149,8 @@ def main() -> None:
         group=2,
     )
     app.add_handler(ChatMemberHandler(track_chat_member, ChatMemberHandler.CHAT_MEMBER))
+    app.add_handler(ChatMemberHandler(auto_save_group, ChatMemberHandler.MY_CHAT_MEMBER))
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS, auto_save_group), group=10)
 
     threading.Thread(target=start_health_server, daemon=True).start()
     print("🚀 Privacy Hub Logs Bot चालू है...")
