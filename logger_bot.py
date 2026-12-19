@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from telegram import (
     BotCommand,
+    BotCommandScopeChat,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     MenuButtonCommands,
@@ -42,6 +43,46 @@ user_appeal_state = {}
 support_waiting = set()
 support_msg_map = {}
 user_reply_map = {}
+
+broadcast_waiting = set()
+
+_SMALL_CAPS_MAP = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ"
+)
+
+def to_small_caps(text: str) -> str:
+    return text.translate(_SMALL_CAPS_MAP)
+
+def format_broadcast_html(raw_text: str) -> str:
+    stripped = raw_text.strip()
+    # Agar user ne pehle se <blockquote> likha ho
+    if stripped.lower().startswith("<blockquote") and stripped.lower().endswith("</blockquote>"):
+        inner = re.sub(r"^<blockquote[^>]*>", "", stripped, flags=re.IGNORECASE)
+        inner = re.sub(r"</blockquote>$", "", inner, flags=re.IGNORECASE).strip()
+        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
+    # Agar user ne ">" quote se shuru kiya ho
+    if stripped.startswith(">"):
+        inner = re.sub(r"^>+\s*", "", stripped, flags=re.MULTILINE).strip()
+        return f"<blockquote>{html.escape(to_small_caps(inner))}</blockquote>"
+    # Normal text ko automatic small caps + blockquote
+    return f"<blockquote>{html.escape(to_small_caps(stripped))}</blockquote>"
+
+def save_known_group(chat_id: int) -> None:
+    if chat_id >= 0:
+        return
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("INSERT OR IGNORE INTO known_groups (chat_id) VALUES (?)", (chat_id,))
+    conn.execute("CREATE TABLE IF NOT EXISTS known_groups (chat_id INTEGER PRIMARY KEY)")
+    conn.commit()
+    conn.close()
+
+def get_known_groups():
+    conn = sqlite3.connect(DB_FILE)
+    rows = conn.execute("SELECT chat_id FROM known_groups").fetchall()
+    conn.close()
+    return [r[0] for r in rows]
+
 
 CMD_PATTERN = re.compile(
     r"^[!/\.](?P<cmd>(?:[dst]?banp?|[ds]?kickp?|[dst]?mutep?|unbanp?|unmutep?))(?:@\w+)?(?:\s+(?P<args>.+))?$",
@@ -209,6 +250,24 @@ def start_text(user) -> str:
     )
 
 
+
+async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.effective_message
+    user = update.effective_user
+    if not msg or not user or user.id != OWNER_ID:
+        return
+    broadcast_waiting.discard(user.id)
+    kb = InlineKeyboardMarkup([
+        [blue_btn("Bʀᴏᴀᴅᴄᴀꜱᴛ", callback_data="admin_broadcast")],
+    ])
+    await msg.reply_text(
+        "<blockquote>👑 <b>Aᴅᴍɪɴ ᴘᴀɴᴇʟ</b>\n\n"
+        "Cʟɪᴄᴋ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ</b> ʙᴇʟᴏᴡ ᴛᴏ ꜱᴇɴᴅ ᴀ ᴍᴇꜱꜱᴀɢᴇ ᴛᴏ ᴀʟʟ ɢʀᴏᴜᴘꜱ.</blockquote>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
+    )
+
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     user = update.effective_user
@@ -318,6 +377,27 @@ async def handle_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             text,
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[blue_btn("Bᴀᴄᴋ", callback_data="appeal_back")]]),
+        )
+
+    elif data == "admin_broadcast":
+        if user.id != OWNER_ID:
+            return
+        broadcast_waiting.add(user.id)
+        await query.edit_message_text(
+            "<blockquote>📢 <b>Bʀᴏᴀᴅᴄᴀꜱᴛ</b>\n\n"
+            "Sᴇɴᴅ ʏᴏᴜʀ ᴍᴇꜱꜱᴀɢᴇ ʙᴇʟᴏᴡ.\n"
+            "Iᴛ ᴡɪʟʟ ʙᴇ ꜱᴇɴᴛ ᴛᴏ ᴀʟʟ ɢʀᴏᴜᴘꜱ ɪɴ <b>ꜱᴍᴀʟʟ ᴄᴀᴘꜱ</b> ᴀɴᴅ <b>ǫᴜᴏᴛᴇ</b> ꜰᴏʀᴍᴀᴛ.</blockquote>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[blue_btn("Cᴀɴᴄᴇʟ", callback_data="admin_cancel")]]),
+        )
+
+    elif data == "admin_cancel":
+        if user.id != OWNER_ID:
+            return
+        broadcast_waiting.discard(user.id)
+        await query.edit_message_text(
+            "<blockquote>❌ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴀɴᴄᴇʟʟᴇᴅ.</b></blockquote>",
+            parse_mode=ParseMode.HTML,
         )
 
     elif data == "appeal_back":
@@ -454,6 +534,39 @@ async def handle_support_relay(update: Update, context: ContextTypes.DEFAULT_TYP
     if not msg or not user or not chat or chat.type != "private":
         return
 
+    # OWNER BROADCAST MODE
+    if user.id == OWNER_ID and user.id in broadcast_waiting and msg.text:
+        broadcast_waiting.discard(user.id)
+        groups = get_known_groups()
+        if not groups:
+            await msg.reply_text(
+                "<blockquote>⚠️ <b>Nᴏ ɢʀᴏᴜᴘꜱ ꜰᴏᴜɴᴅ ʏᴇᴛ.</b>\n"
+                "Sᴇɴᴅ ᴀ ᴍᴇꜱꜱᴀɢᴇ ɪɴ ʏᴏᴜʀ ɢʀᴏᴜᴘ ꜰɪʀꜱᴛ ꜱᴏ ᴛʜᴇ ʙᴏᴛ ꜱᴀᴠᴇꜱ ɪᴛ.</blockquote>",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        formatted = format_broadcast_html(msg.text)
+        sent_ok = 0
+        sent_fail = 0
+        for gid in groups:
+            try:
+                await context.bot.send_message(
+                    chat_id=gid,
+                    text=formatted,
+                    parse_mode=ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
+                sent_ok += 1
+            except Exception:
+                sent_fail += 1
+        await msg.reply_text(
+            f"<blockquote>✅ <b>Bʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ!</b>\n\n"
+            f"<b>Sᴇɴᴛ:</b> {sent_ok}\n"
+            f"<b>Fᴀɪʟᴇᴅ:</b> {sent_fail}</blockquote>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
     if user.id == OWNER_ID and msg.reply_to_message:
         replied_id = msg.reply_to_message.message_id
         target_uid = support_msg_map.get(replied_id)
@@ -559,6 +672,8 @@ async def capture_group_commands(update: Update, context: ContextTypes.DEFAULT_T
     if not msg or not chat or not msg.text:
         return
 
+    if chat.type in ("group", "supergroup"):
+        save_known_group(chat.id)
     text_str = msg.text.strip()
 
     ma = APPROVE_PATTERN.match(text_str)
@@ -689,6 +804,7 @@ async def track_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     chat = cm.chat
     if chat.type not in ("group", "supergroup"):
         return
+    save_known_group(chat.id)
 
     old_m = cm.old_chat_member
     new_m = cm.new_chat_member
@@ -884,6 +1000,16 @@ async def post_init(application: Application) -> None:
         BotCommand("support", "Open support chat"),
         BotCommand("id", "Get current chat ID"),
     ])
+    await application.bot.set_my_commands(
+        [
+            BotCommand("start", "Start bot & open main menu"),
+            BotCommand("appeal", "Appeal for ban / mute"),
+            BotCommand("support", "Open support chat"),
+            BotCommand("id", "Get current chat ID"),
+            BotCommand("admin", "Owner admin panel & broadcast"),
+        ],
+        scope=BotCommandScopeChat(chat_id=OWNER_ID),
+    )
     await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
@@ -903,6 +1029,7 @@ def main() -> None:
     init_db()
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("admin", cmd_admin))
     app.add_handler(CommandHandler("appeal", cmd_appeal))
     app.add_handler(CommandHandler("support", cmd_support))
     app.add_handler(CommandHandler("id", get_id))
